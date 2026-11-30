@@ -55,32 +55,47 @@ public class ResumeServiceImpl implements ResumeService {
     public static Map<String, Object> parseMultipleResponses(String response) {
         Map<String, Object> jsonResponse = new HashMap<>();
 
-        // Extract content inside <think> tags
-        int thinkStart = response.indexOf("<think>") + 7;
+        // Gemini doesn't use <think> tags, but we keep this safely intact just in case
+        int thinkStart = response.indexOf("<think>");
         int thinkEnd = response.indexOf("</think>");
         if (thinkStart != -1 && thinkEnd != -1) {
-            String thinkContent = response.substring(thinkStart, thinkEnd).trim();
+            String thinkContent = response.substring(thinkStart + 7, thinkEnd).trim();
             jsonResponse.put("think", thinkContent);
         } else {
-            jsonResponse.put("think", null); // Handle missing <think> tags
+            jsonResponse.put("think", null); 
         }
 
-        // Extract content that is in JSON format
-        int jsonStart = response.indexOf("```json") + 7; // Start after ```json
-        int jsonEnd = response.lastIndexOf("```");       // End before ```
-        if (jsonStart != -1 && jsonEnd != -1 && jsonStart < jsonEnd) {
-            String jsonContent = response.substring(jsonStart, jsonEnd).trim();
-            try {
-                // Convert JSON string to Map using Jackson ObjectMapper
-                ObjectMapper objectMapper = new ObjectMapper();
-                Map<String, Object> dataContent = objectMapper.readValue(jsonContent, Map.class);
-                jsonResponse.put("data", dataContent);
-            } catch (Exception e) {
-                jsonResponse.put("data", null); // Handle invalid JSON
-                System.err.println("Invalid JSON format in the response: " + e.getMessage());
+        // Bulletproof JSON extraction for Gemini
+        try {
+            String jsonContent = response.trim();
+            
+            // Check if Gemini wrapped it in markdown code blocks
+            if (jsonContent.contains("```json")) {
+                int jsonStart = jsonContent.indexOf("```json") + 7;
+                int jsonEnd = jsonContent.lastIndexOf("```");
+                jsonContent = jsonContent.substring(jsonStart, jsonEnd).trim();
+            } else if (jsonContent.contains("```")) {
+                int jsonStart = jsonContent.indexOf("```") + 3;
+                int jsonEnd = jsonContent.lastIndexOf("```");
+                jsonContent = jsonContent.substring(jsonStart, jsonEnd).trim();
+            } else {
+                // If no markdown, find the raw JSON brackets
+                int firstBrace = jsonContent.indexOf("{");
+                int lastBrace = jsonContent.lastIndexOf("}");
+                if (firstBrace != -1 && lastBrace != -1) {
+                    jsonContent = jsonContent.substring(firstBrace, lastBrace + 1);
+                }
             }
-        } else {
-            jsonResponse.put("data", null); // Handle missing JSON
+
+            // Convert JSON string to Map using Jackson
+            ObjectMapper objectMapper = new ObjectMapper();
+            Map<String, Object> dataContent = objectMapper.readValue(jsonContent, Map.class);
+            jsonResponse.put("data", dataContent);
+            
+        } catch (Exception e) {
+            jsonResponse.put("data", null);
+            System.err.println("Invalid JSON format in the response: " + e.getMessage());
+            System.err.println("Raw Gemini Output was: \n" + response);
         }
 
         return jsonResponse;
